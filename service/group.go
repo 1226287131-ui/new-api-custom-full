@@ -8,7 +8,9 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 )
 
 func GetUserUsableGroups(userGroup string) map[string]string {
@@ -131,4 +133,46 @@ func GetUserGroupRatio(userGroup, group string) float64 {
 		return ratio
 	}
 	return ratio_setting.GetGroupRatio(group)
+}
+
+// ResolveUserGroupRatio snapshots the markup once per request. A database read
+// failure stops billing to preserve the account's configured surcharge.
+// Keeping this small configuration out of process caches also makes updates
+// visible across application instances without an invalidation race.
+func ResolveUserGroupRatio(c *gin.Context, userID int, userGroup, group string) (types.GroupRatioInfo, error) {
+	const markupKey = "user_group_markup_snapshot"
+	type markupSnapshot struct {
+		UserID      int
+		BasisPoints int
+	}
+	snapshot, cached := c.Get(markupKey)
+	markup, ok := snapshot.(markupSnapshot)
+	if !cached || !ok || markup.UserID != userID {
+		bps, err := model.GetUserGroupMarkup(userID)
+		if err != nil {
+			return types.GroupRatioInfo{}, err
+		}
+		markup = markupSnapshot{UserID: userID, BasisPoints: bps}
+		c.Set(markupKey, markup)
+	}
+	info := types.GroupRatioInfo{GroupRatio: GetUserGroupRatio(userGroup, group), GroupSpecialRatio: -1}
+	if ratio, configured, err := model.GetGroupUserRatio(userID, group); err != nil {
+		common.SysError("failed to load user-specific group ratio: " + err.Error())
+	} else if configured {
+		info.GroupRatio = ratio
+		info.GroupSpecialRatio = ratio
+		info.HasSpecialRatio = true
+	} else if ratio, configured := ratio_setting.GetGroupGroupRatio(userGroup, group); configured {
+		info.GroupSpecialRatio = ratio
+		info.HasSpecialRatio = true
+	}
+	if markup.BasisPoints != 0 {
+		multiplier := decimal.NewFromInt(int64(10000 + markup.BasisPoints)).Div(decimal.NewFromInt(10000))
+		info.GroupRatio = decimal.NewFromFloat(info.GroupRatio).Mul(multiplier).InexactFloat64()
+		if info.HasSpecialRatio {
+			info.GroupSpecialRatio = info.GroupRatio
+		}
+		info.UserMarkupPercent = float64(markup.BasisPoints) / 100
+	}
+	return info, nil
 }

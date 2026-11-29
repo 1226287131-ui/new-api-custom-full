@@ -20,6 +20,7 @@ import (
 var auditContentTemplates = map[string]string{
 	"user.create":               "Created user ${username} (role ${role})",
 	"user.update":               "Updated user ${username} (ID: ${id})",
+	"user.group_markup":         "Changed group markup for ${username} from ${previous_percent}% to ${percent}%",
 	"user.delete":               "Deleted user ${username} (ID: ${id})",
 	"user.account_delete":       "Account deletion",
 	"user.manage":               "Performed ${action} on user ${username} (ID: ${id})",

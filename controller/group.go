@@ -37,14 +37,13 @@ func GetUserGroups(c *gin.Context) {
 	for groupName, _ := range ratio_setting.GetGroupRatioCopy() {
 		// UserUsableGroups contains the groups that the user can use
 		if desc, ok := userUsableGroups[groupName]; ok {
-			ratio := service.GetUserGroupRatio(userGroup, groupName)
-			if userRatio, configured, err := model.GetGroupUserRatio(userId, groupName); err != nil {
-				common.SysError("failed to load user-specific group ratio: " + err.Error())
-			} else if configured {
-				ratio = userRatio
+			ratioInfo, err := service.ResolveUserGroupRatio(c, userId, userGroup, groupName)
+			if err != nil {
+				common.ApiError(c, err)
+				return
 			}
 			usableGroups[groupName] = map[string]any{
-				"ratio": ratio,
+				"ratio": ratioInfo.GroupRatio,
 				"desc":  desc,
 			}
 		}
@@ -60,6 +59,62 @@ func GetUserGroups(c *gin.Context) {
 		"message": "",
 		"data":    usableGroups,
 	})
+}
+
+func userGroupMarkupTarget(c *gin.Context) (*model.User, bool) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorMsg(c, "invalid user_id")
+		return nil, false
+	}
+	user, err := model.GetUserById(id, false)
+	if err != nil {
+		common.ApiErrorMsg(c, "user does not exist")
+		return nil, false
+	}
+	if c.GetInt("role") < common.RoleAdminUser || !canManageTargetRole(c.GetInt("role"), user.Role) {
+		common.ApiErrorT(c, "No permission to update users of same or higher permission level")
+		return nil, false
+	}
+	return user, true
+}
+
+func GetUserGroupMarkup(c *gin.Context) {
+	user, ok := userGroupMarkupTarget(c)
+	if !ok {
+		return
+	}
+	bps, err := model.GetUserGroupMarkup(user.Id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, gin.H{"percent": float64(bps) / 100})
+}
+
+func UpdateUserGroupMarkup(c *gin.Context) {
+	user, ok := userGroupMarkupTarget(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Percent *float64 `json:"percent"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Percent == nil {
+		common.ApiErrorMsg(c, "invalid request body")
+		return
+	}
+	previous, err := model.SetUserGroupMarkup(user.Id, *req.Percent)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	recordManageAuditFor(c, user.Id, "user.group_markup", map[string]any{
+		"username":         user.Username,
+		"previous_percent": float64(previous) / 100,
+		"percent":          *req.Percent,
+	})
+	common.ApiSuccess(c, gin.H{"percent": *req.Percent})
 }
 
 type groupUserRatioRequest struct {

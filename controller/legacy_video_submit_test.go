@@ -121,7 +121,7 @@ func TestLegacyVideoAcceptedDisconnectDatabase(t *testing.T) {
 		t.Fatalf("unsupported test database %q", kind)
 	}
 	database, _ := newAuditTestDatabase(t, kind, dsn)
-	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Channel{}, &model.Task{}, &model.Log{}, &model.GroupUserRatio{}))
+	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Channel{}, &model.Task{}, &model.Log{}, &model.GroupUserRatio{}, &model.UserGroupMarkup{}))
 	versionSQL := "SELECT version()"
 	if kind == "sqlite" {
 		versionSQL = "SELECT sqlite_version()"

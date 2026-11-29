@@ -340,7 +340,11 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				}
 				billingPrepared = true
 			} else {
-				info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
+				groupRatioInfo, ratioErr := helper.HandleGroupRatio(c, info)
+				if ratioErr != nil {
+					return types.NewError(ratioErr, types.ErrorCodeModelPriceError, types.ErrOptionWithSkipRetry())
+				}
+				info.PriceData.GroupRatioInfo = groupRatioInfo
 				if apiErr = service.PrepareTieredBillingForSelectedGroup(c, info); apiErr != nil {
 					return apiErr
 				}

@@ -756,7 +756,7 @@ func TestHandleGroupRatioUserOverrideTakesPrecedence(t *testing.T) {
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.GroupUserRatio{}))
+	require.NoError(t, db.AutoMigrate(&model.GroupUserRatio{}, &model.UserGroupMarkup{}))
 	previousDB := model.DB
 	model.DB = db
 	t.Cleanup(func() { model.DB = previousDB })
@@ -775,7 +775,8 @@ func TestHandleGroupRatioUserOverrideTakesPrecedence(t *testing.T) {
 	ctx.Set("group", "vip")
 	info := &relaycommon.RelayInfo{UserId: userID, UserGroup: "customer", UsingGroup: "vip"}
 
-	groupRatio := HandleGroupRatio(ctx, info)
+	groupRatio, err := HandleGroupRatio(ctx, info)
+	require.NoError(t, err)
 	require.True(t, groupRatio.HasSpecialRatio)
 	require.Equal(t, 0.4, groupRatio.GroupRatio)
 	require.Equal(t, 0.4, groupRatio.GroupSpecialRatio)

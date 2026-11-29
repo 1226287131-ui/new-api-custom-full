@@ -103,6 +103,23 @@ export async function getUser(id: number): Promise<ApiResponse<User>> {
   return res.data
 }
 
+export async function getUserGroupMarkup(
+  id: number
+): Promise<{ percent: number }> {
+  const res = await api.get(`/api/user/${id}/group-markup`)
+  requireServerSuccess(res.data)
+  return res.data.data
+}
+
+export async function updateUserGroupMarkup(
+  id: number,
+  percent: number
+): Promise<{ percent: number }> {
+  const res = await api.put(`/api/user/${id}/group-markup`, { percent })
+  requireServerSuccess(res.data)
+  return res.data.data
+}
+
 /**
  * Create a new user. Creating an administrator requires an
  * `admin.user.create` proof.

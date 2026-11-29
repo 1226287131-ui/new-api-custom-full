@@ -10,11 +10,76 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/cachex"
 	"github.com/samber/hot"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 const MaxGroupUserRatio = 1000
+
+const MaxUserGroupMarkupPercent = 1000
+
+// UserGroupMarkup applies to the user's effective ratio in every billing group.
+// Integer basis points preserve percentages with up to two decimal places.
+type UserGroupMarkup struct {
+	UserID      int   `json:"user_id" gorm:"primaryKey;autoIncrement:false"`
+	BasisPoints int   `json:"basis_points" gorm:"not null"`
+	UpdatedAt   int64 `json:"updated_at" gorm:"autoUpdateTime"`
+}
+
+func UserGroupMarkupBasisPoints(percent float64) (int, error) {
+	if math.IsNaN(percent) || math.IsInf(percent, 0) || percent < 0 || percent > MaxUserGroupMarkupPercent {
+		return 0, errors.New("Markup must be between 0 and 1000 percent with at most two decimal places")
+	}
+	bps := decimal.NewFromFloat(percent).Mul(decimal.NewFromInt(100))
+	if !bps.Equal(bps.Truncate(0)) {
+		return 0, errors.New("Markup must be between 0 and 1000 percent with at most two decimal places")
+	}
+	return int(bps.IntPart()), nil // bounded to 100000 above
+}
+
+func GetUserGroupMarkup(userID int) (int, error) {
+	// Pure relay tests may run without the application's database.
+	if DB == nil || userID <= 0 {
+		return 0, nil
+	}
+	var entry UserGroupMarkup
+	err := DB.First(&entry, "user_id = ?", userID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if entry.BasisPoints < 0 || entry.BasisPoints > MaxUserGroupMarkupPercent*100 {
+		return 0, errors.New("Invalid stored user group markup")
+	}
+	return entry.BasisPoints, nil
+}
+
+// SetUserGroupMarkup replaces the percentage atomically, including explicit zero.
+// Lock the user so concurrent first-time inserts and administrative edits agree.
+func SetUserGroupMarkup(userID int, percent float64) (int, error) {
+	bps, err := UserGroupMarkupBasisPoints(percent)
+	if err != nil {
+		return 0, err
+	}
+	var previous UserGroupMarkup
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		var user User
+		if err := lockForUpdate(tx).Select("id").First(&user, userID).Error; err != nil {
+			return err
+		}
+		if err := tx.First(&previous, "user_id = ?", userID).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"basis_points", "updated_at"}),
+		}).Create(&UserGroupMarkup{UserID: userID, BasisPoints: bps}).Error
+	})
+	return previous.BasisPoints, err
+}
 
 const groupUserRatioCacheNamespace = "new-api:group_user_ratio:v1"
 
@@ -111,7 +176,7 @@ func UpsertGroupUserRatio(userID int, group string, ratio float64) (*GroupUserRa
 	}
 	entry := &GroupUserRatio{UserID: userID, Group: group, Ratio: ratio}
 	err := DB.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "user_id"}, {Name: "group"}},
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "group"}},
 		DoUpdates: clause.AssignmentColumns([]string{"ratio", "updated_at"}),
 	}).Create(entry).Error
 	if err != nil {

@@ -385,6 +385,7 @@ func migrateDB() error {
 		&CasbinRule{},
 		&AuthzRole{},
 		&GroupUserRatio{},
+		&UserGroupMarkup{},
 	)
 	if err != nil {
 		return err

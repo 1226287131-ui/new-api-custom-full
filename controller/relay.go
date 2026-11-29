@@ -381,7 +381,11 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 		info.UsingGroup = selectGroup
 	}
 
-	info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
+	groupRatioInfo, ratioErr := helper.HandleGroupRatio(c, info)
+	if ratioErr != nil {
+		return nil, types.NewError(ratioErr, types.ErrorCodeModelPriceError, types.ErrOptionWithSkipRetry())
+	}
+	info.PriceData.GroupRatioInfo = groupRatioInfo
 
 	service.RequestPolicy(c).BeginAttempt(channel, selectGroup)
 	newAPIError := middleware.SetupContextForSelectedChannel(c, channel, info.OriginModelName)

@@ -1191,6 +1191,10 @@ func TestRecalculateTaskQuotaByTokensUsesBillingContextGroupRatio(t *testing.T) 
 	task := makeTask(userID, channelID, 1, tokenID, BillingSourceWallet, 0)
 	task.PrivateData.BillingContext.GroupRatio = 0.25
 	require.NoError(t, model.DB.Create(task).Error)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserGroupMarkup{}))
+	_, err := model.SetUserGroupMarkup(userID, 20)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, model.DB.Delete(&model.UserGroupMarkup{}, "user_id = ?", userID).Error) })
 
 	RecalculateTaskQuotaByTokens(ctx, task, 1000)
 

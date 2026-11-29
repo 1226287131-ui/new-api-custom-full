@@ -68,19 +68,12 @@ func GetPricing(c *gin.Context) {
 		} else if user, err := model.GetUserCache(id); err == nil {
 			group = user.Group
 			for g := range groupRatio {
-				ratio, ok := ratio_setting.GetGroupGroupRatio(group, g)
-				if ok {
-					groupRatio[g] = ratio
+				ratioInfo, err := service.ResolveUserGroupRatio(c, id, group, g)
+				if err != nil {
+					common.ApiError(c, err)
+					return
 				}
-			}
-			// A user-specific rule has the highest priority and must also be
-			// reflected in the model plaza prices shown to this user.
-			for g := range groupRatio {
-				if ratio, configured, ratioErr := model.GetGroupUserRatio(id, g); ratioErr != nil {
-					common.SysError("failed to load user-specific group ratio for pricing: " + ratioErr.Error())
-				} else if configured {
-					groupRatio[g] = ratio
-				}
+				groupRatio[g] = ratioInfo.GroupRatio
 			}
 		} else {
 			common.SysError("failed to load user for pricing: " + err.Error())

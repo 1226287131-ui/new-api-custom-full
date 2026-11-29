@@ -319,7 +319,10 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 			}
 			return nil, service.TaskErrorWrapper(runErr, "model_price_error", http.StatusBadRequest, common.UpstreamAddresses(c)...)
 		}
-		groupRatioInfo := helper.HandleGroupRatio(c, info)
+		groupRatioInfo, ratioErr := helper.HandleGroupRatio(c, info)
+		if ratioErr != nil {
+			return nil, service.TaskErrorWrapperLocal(ratioErr, "model_price_error", http.StatusInternalServerError)
+		}
 		scheduledDiscount := billing_setting.ScheduledDiscountMultiplier(modelName, time.Now())
 		quotaBeforeGroup := cost * common.QuotaPerUnit * scheduledDiscount
 		quota, clamp := common.QuotaRoundChecked(quotaBeforeGroup * groupRatioInfo.GroupRatio)
