@@ -36,6 +36,7 @@ import { taskActionMapper, taskStatusMapper } from '../../lib/mappers'
 import type { TaskLog } from '../../types'
 import { RequestBodyDialog } from '../dialogs/request-body-dialog'
 import { TaskDetailsDialog } from '../dialogs/task-details-dialog'
+import { LogCostDisplay } from '../log-cost-display'
 import { PluginAuthorLink } from '../plugin-author-link'
 import { TaskArtifactsCell } from '../task-artifacts'
 import { useUsageLogsContext } from '../usage-logs-provider'
@@ -281,6 +282,34 @@ export function useTaskLogsColumns(
         ),
         size: 220,
         maxSize: 240,
+      },
+      {
+        accessorKey: 'quota',
+        header: t('Cost'),
+        cell: ({ row }) => {
+          const log = row.original
+          if (!Number.isFinite(log.quota)) {
+            return <span className='text-muted-foreground/60 text-xs'>-</span>
+          }
+          const isPreConsumed = [
+            'NOT_START',
+            'SUBMITTED',
+            'QUEUED',
+            'IN_PROGRESS',
+          ].includes(log.status)
+
+          return (
+            <div className='flex flex-col items-start gap-1'>
+              <LogCostDisplay quota={log.quota} other={null} />
+              {isPreConsumed ? (
+                <span className='text-muted-foreground text-[11px]'>
+                  {t('Pre-consumed')}
+                </span>
+              ) : null}
+            </div>
+          )
+        },
+        meta: { label: t('Cost') },
       }
     )
 

@@ -26,6 +26,8 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { useSystemConfigStore } from '@/stores/system-config-store'
+
 import { useTaskLogsColumns } from '../components/columns/task-logs-columns'
 import { UsageLogsMobileList } from '../components/usage-logs-mobile-card'
 import { UsageLogsProvider } from '../components/usage-logs-provider'
@@ -106,6 +108,7 @@ const originalGetAnimations = Object.getOwnPropertyDescriptor(
 )
 
 beforeEach(() => {
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
   Object.defineProperty(Element.prototype, 'getAnimations', {
     configurable: true,
     value: vi.fn(() => []),
@@ -116,6 +119,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
   queryClient.clear()
   if (originalGetAnimations) {
     Object.defineProperty(
@@ -139,6 +143,74 @@ function renderTask(log: TaskLog = task, isAdmin = false, mobile = false) {
 }
 
 describe('task log actions', () => {
+  it.each([false, true])(
+    'shows the settled task cost after details (admin=%s)',
+    (isAdmin) => {
+      renderTask({ ...task, quota: 12500 }, isAdmin)
+      const headers = screen.getAllByRole('columnheader')
+      const index = headers.findIndex((header) => header.textContent === 'Cost')
+      expect(index).toBeGreaterThan(0)
+      expect(headers[index - 1]).toHaveTextContent(/^Details$/)
+      expect(screen.getAllByRole('row')[1].children[index]).toHaveTextContent(
+        '$0.025'
+      )
+      expect(screen.queryByText('Pre-consumed')).not.toBeInTheDocument()
+    }
+  )
+
+  it.each(['NOT_START', 'SUBMITTED', 'QUEUED', 'IN_PROGRESS'])(
+    'labels the cost as pre-consumed while the task is %s',
+    (status) => {
+      renderTask({ ...task, status, quota: 5000 })
+      expect(screen.getByText('$0.01')).toBeVisible()
+      expect(screen.getByText('Pre-consumed')).toBeVisible()
+    }
+  )
+
+  it.each([
+    { quota: 0, amount: '$0' },
+    { quota: 5000, amount: '$0.01' },
+    { quota: 1, amount: '$0.000002' },
+  ])(
+    'shows the recorded remaining charge $quota for failed tasks',
+    ({ quota, amount }) => {
+      renderTask({ ...task, status: 'FAILURE', quota })
+      expect(screen.getByText(amount)).toBeVisible()
+      expect(screen.queryByText('Pre-consumed')).not.toBeInTheDocument()
+    }
+  )
+
+  it('shows a placeholder when a historical task has no cost', () => {
+    const { quota: _quota, ...historical } = task
+    renderTask(historical as TaskLog)
+    const headers = screen.getAllByRole('columnheader')
+    const index = headers.findIndex((header) => header.textContent === 'Cost')
+    expect(index).toBeGreaterThanOrEqual(0)
+    expect(screen.getAllByRole('row')[1].children[index]).toHaveTextContent('-')
+    expect(screen.queryByText('$0')).not.toBeInTheDocument()
+  })
+
+  it('updates the visible cost from pre-consumed to settled on task refresh', () => {
+    const rendered = renderTask({ ...task, status: 'IN_PROGRESS', quota: 5000 })
+    expect(screen.getByText('Pre-consumed')).toBeVisible()
+    rendered.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UsageLogsProvider>
+          <TaskActionsTable log={{ ...task, quota: 12500 }} />
+        </UsageLogsProvider>
+      </QueryClientProvider>
+    )
+    expect(screen.getByText('$0.025')).toBeVisible()
+    expect(screen.queryByText('Pre-consumed')).not.toBeInTheDocument()
+  })
+
+  it('shows task cost and pre-consumed status in the mobile summary', () => {
+    renderTask({ ...task, status: 'IN_PROGRESS', quota: 5000 }, false, true)
+    expect(screen.getByText('Cost')).toBeVisible()
+    expect(screen.getByText('$0.01')).toBeVisible()
+    expect(screen.getByText('Pre-consumed')).toBeVisible()
+  })
+
   it.each([false, true])('shows the task model (admin=%s)', (isAdmin) => {
     renderTask(task, isAdmin)
     expect(
@@ -160,10 +232,10 @@ describe('task log actions', () => {
     expect(screen.getByText('Model')).toBeVisible()
     expect(screen.getByTitle('video-model')).toHaveTextContent('video-model')
   })
-  it('places the admin plugin column last, immediately after details', () => {
+  it('places the admin plugin column last, after task cost', () => {
     renderTask(task, true)
     const headers = screen.getAllByRole('columnheader')
-    expect(headers.at(-2)).toHaveTextContent(/^Details$/)
+    expect(headers.at(-2)).toHaveTextContent(/^Cost$/)
     expect(headers.at(-1)).toHaveTextContent(/^Plugin$/)
   })
 
@@ -173,7 +245,7 @@ describe('task log actions', () => {
       screen.queryByRole('columnheader', { name: 'Plugin' })
     ).not.toBeInTheDocument()
     expect(screen.getAllByRole('columnheader').at(-1)).toHaveTextContent(
-      /^Details$/
+      /^Cost$/
     )
   })
 
