@@ -48,7 +48,7 @@ import {
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const REFRESH_INTERVAL_MS = 30_000
+const REFRESH_INTERVAL_MS = 120_000
 
 function ChannelMetric(props: {
   icon: LucideIcon
@@ -101,8 +101,8 @@ export function TodayChannelUsage() {
     queryKey: ['dashboard', 'today-channel-usage'],
     queryFn: getTodayChannelUsage,
     refetchInterval: REFRESH_INTERVAL_MS,
-    refetchIntervalInBackground: true,
-    staleTime: 10_000,
+    refetchIntervalInBackground: false,
+    staleTime: 60_000,
     retry: 1,
   })
 
@@ -152,11 +152,11 @@ export function TodayChannelUsage() {
                 className='text-success border-success/30 gap-1'
               >
                 <Activity className='size-3' aria-hidden='true' />
-                {t('Live')}
+                {t('Today')}
               </Badge>
             </div>
             <p className='text-muted-foreground truncate text-xs'>
-              {t("Live summary of today's successful consumption by channel")}
+              {t("Summary of today's successful consumption by channel")}
             </p>
           </div>
         </div>
@@ -264,7 +264,7 @@ export function TodayChannelUsage() {
       )}
 
       <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-[11px] sm:px-4'>
-        <span>{t('Auto-refresh every 30 seconds')}</span>
+        <span>{t('Refresh every 2 minutes while visible; results cached for 1 minute')}</span>
         <span>
           {updatedAt
             ? t('Last updated {{time}}', { time: updatedAt })

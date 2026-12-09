@@ -146,7 +146,7 @@ func fillFlowChannelNames(rows []*FlowQuotaData) error {
 		return nil
 	}
 
-	channelNameByID, err := getChannelNames(channelIDs)
+	channelNameByID, err := getChannelNames(DB, channelIDs)
 	if err != nil {
 		return err
 	}
@@ -162,7 +162,7 @@ func fillFlowChannelNames(rows []*FlowQuotaData) error {
 	return nil
 }
 
-func getChannelNames(channelIDs []int) (map[int]string, error) {
+func getChannelNames(db *gorm.DB, channelIDs []int) (map[int]string, error) {
 	channelNameByID := make(map[int]string, len(channelIDs))
 	if len(channelIDs) == 0 {
 		return channelNameByID, nil
@@ -179,7 +179,7 @@ func getChannelNames(channelIDs []int) (map[int]string, error) {
 			Id   int    `gorm:"column:id"`
 			Name string `gorm:"column:name"`
 		}
-		if err := DB.Table("channels").Select("id, name").Where("id IN ?", channelIDs).Find(&channels).Error; err != nil {
+		if err := db.Table("channels").Select("id, name").Where("id IN ?", channelIDs).Find(&channels).Error; err != nil {
 			return nil, err
 		}
 		for _, channel := range channels {

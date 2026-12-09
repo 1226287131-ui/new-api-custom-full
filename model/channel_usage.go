@@ -19,8 +19,13 @@ For commercial licensing, please contact support@quantumnous.com
 package model
 
 import (
+	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
+
+	"golang.org/x/sync/singleflight"
+	"gorm.io/gorm"
 )
 
 type ChannelUsage struct {
@@ -41,10 +46,66 @@ type TodayChannelUsage struct {
 	Channels       []*ChannelUsage `json:"channels"`
 }
 
+type cachedTodayChannelUsage struct {
+	database    *gorm.DB
+	logDatabase *gorm.DB
+	day         string
+	expiresAt   time.Time
+	snapshot    *TodayChannelUsage
+	err         error
+}
+
+var (
+	todayChannelUsageCache   atomic.Pointer[cachedTodayChannelUsage]
+	todayChannelUsageRefresh singleflight.Group
+)
+
+// GetCachedTodayChannelUsage shares a read-only snapshot and one bounded refresh
+// per process. A disconnected viewer stops waiting without cancelling the query
+// for other viewers. The date and both database handles isolate cached results.
+// Callers must not mutate the returned snapshot or its channels.
+func GetCachedTodayChannelUsage(ctx context.Context) (*TodayChannelUsage, error) {
+	database, logDatabase := DB, LOG_DB
+	day := time.Now().Format("2006-01-02")
+	if cached := todayChannelUsageCache.Load(); cached != nil && cached.database == database && cached.logDatabase == logDatabase && cached.day == day && time.Now().Before(cached.expiresAt) {
+		return cached.snapshot, cached.err
+	}
+	refresh := todayChannelUsageRefresh.DoChan(fmt.Sprintf("%p/%p/%s", database, logDatabase, day), func() (any, error) {
+		if cached := todayChannelUsageCache.Load(); cached != nil && cached.database == database && cached.logDatabase == logDatabase && cached.day == day && time.Now().Before(cached.expiresAt) {
+			return cached.snapshot, cached.err
+		}
+		now := time.Now()
+		snapshot, err := queryTodayChannelUsage(context.WithoutCancel(ctx), now)
+		ttl := time.Minute
+		if err != nil {
+			ttl = 5 * time.Second
+		}
+		todayChannelUsageCache.Store(&cachedTodayChannelUsage{
+			database: database, logDatabase: logDatabase, day: now.Format("2006-01-02"),
+			expiresAt: time.Now().Add(ttl), snapshot: snapshot, err: err,
+		})
+		return snapshot, err
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-refresh:
+		if result.Err != nil {
+			return nil, result.Err
+		}
+		return result.Val.(*TodayChannelUsage), nil
+	}
+}
+
 // GetTodayChannelUsage reads consume logs directly so the dashboard does not
 // wait for the periodic quota_data export task to flush its five-minute cache.
 func GetTodayChannelUsage() (*TodayChannelUsage, error) {
-	now := time.Now()
+	return queryTodayChannelUsage(context.Background(), time.Now())
+}
+
+func queryTodayChannelUsage(ctx context.Context, now time.Time) (*TodayChannelUsage, error) {
+	queryContext, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	startOfDay := time.Date(
 		now.Year(),
 		now.Month(),
@@ -56,7 +117,7 @@ func GetTodayChannelUsage() (*TodayChannelUsage, error) {
 	updatedAt := now.Unix()
 
 	channels := make([]*ChannelUsage, 0)
-	err := LOG_DB.Table("logs").
+	err := LOG_DB.WithContext(queryContext).Table("logs").
 		Select("channel_id, count(*) as count, COALESCE(sum(quota), 0) as quota, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) as token_used").
 		Where("type = ? and created_at >= ? and created_at <= ?", LogTypeConsume, startTimestamp, updatedAt).
 		Group("channel_id").
@@ -72,7 +133,7 @@ func GetTodayChannelUsage() (*TodayChannelUsage, error) {
 			channelIDs = append(channelIDs, channel.ChannelID)
 		}
 	}
-	channelNameByID, err := getChannelNames(channelIDs)
+	channelNameByID, err := getChannelNames(DB.WithContext(queryContext), channelIDs)
 	if err != nil {
 		return nil, err
 	}

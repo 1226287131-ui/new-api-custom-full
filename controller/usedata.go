@@ -46,7 +46,7 @@ func GetAllQuotaDates(c *gin.Context) {
 }
 
 func GetTodayChannelUsage(c *gin.Context) {
-	usage, err := model.GetTodayChannelUsage()
+	usage, err := model.GetCachedTodayChannelUsage(c.Request.Context())
 	if err != nil {
 		common.ApiError(c, err)
 		return

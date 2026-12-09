@@ -90,9 +90,7 @@ export async function getTodayChannelUsage() {
     success: boolean
     data?: TodayChannelUsage
     message?: string
-  }>('/api/data/channels/today', {
-    disableDuplicate: true,
-  })
+  }>('/api/data/channels/today')
   return res.data
 }
 
