@@ -129,6 +129,27 @@ func TestGetTodayChannelUsageAggregatesConsumeLogsByChannel(t *testing.T) {
 	require.Equal(t, int64(50), usage.Channels[1].Quota)
 }
 
+func TestTodayChannelUsageDoesNotAddQueryDeadline(t *testing.T) {
+	useChannelUsageDatabase(t)
+
+	require.NoError(t, DB.Create(&Log{Type: LogTypeConsume, CreatedAt: time.Now().Unix(), Quota: 100}).Error)
+	var observedQuery, hasDeadline bool
+	require.NoError(t, LOG_DB.Callback().Query().Before("gorm:query").Register("test_channel_usage_deadline", func(tx *gorm.DB) {
+		if tx.Statement.Table == "logs" {
+			observedQuery = true
+			_, hasDeadline = tx.Statement.Context.Deadline()
+		}
+	}))
+	t.Cleanup(func() { require.NoError(t, LOG_DB.Callback().Query().Remove("test_channel_usage_deadline")) })
+
+	usage, err := GetTodayChannelUsage()
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(100), usage.TotalQuota)
+	assert.True(t, observedQuery)
+	assert.False(t, hasDeadline)
+}
+
 func TestCachedTodayChannelUsageRefreshesExpiredSnapshot(t *testing.T) {
 	useChannelUsageDatabase(t)
 	require.NoError(t, DB.Create(&Log{Type: LogTypeConsume, CreatedAt: time.Now().Unix(), Quota: 100}).Error)

@@ -60,7 +60,7 @@ var (
 	todayChannelUsageRefresh singleflight.Group
 )
 
-// GetCachedTodayChannelUsage shares a read-only snapshot and one bounded refresh
+// GetCachedTodayChannelUsage shares a read-only snapshot and one refresh
 // per process. A disconnected viewer stops waiting without cancelling the query
 // for other viewers. The date and both database handles isolate cached results.
 // Callers must not mutate the returned snapshot or its channels.
@@ -104,8 +104,6 @@ func GetTodayChannelUsage() (*TodayChannelUsage, error) {
 }
 
 func queryTodayChannelUsage(ctx context.Context, now time.Time) (*TodayChannelUsage, error) {
-	queryContext, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
 	startOfDay := time.Date(
 		now.Year(),
 		now.Month(),
@@ -117,7 +115,7 @@ func queryTodayChannelUsage(ctx context.Context, now time.Time) (*TodayChannelUs
 	updatedAt := now.Unix()
 
 	channels := make([]*ChannelUsage, 0)
-	err := LOG_DB.WithContext(queryContext).Table("logs").
+	err := LOG_DB.WithContext(ctx).Table("logs").
 		Select("channel_id, count(*) as count, COALESCE(sum(quota), 0) as quota, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) as token_used").
 		Where("type = ? and created_at >= ? and created_at <= ?", LogTypeConsume, startTimestamp, updatedAt).
 		Group("channel_id").
@@ -133,7 +131,7 @@ func queryTodayChannelUsage(ctx context.Context, now time.Time) (*TodayChannelUs
 			channelIDs = append(channelIDs, channel.ChannelID)
 		}
 	}
-	channelNameByID, err := getChannelNames(DB.WithContext(queryContext), channelIDs)
+	channelNameByID, err := getChannelNames(DB.WithContext(ctx), channelIDs)
 	if err != nil {
 		return nil, err
 	}
