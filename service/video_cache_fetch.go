@@ -72,10 +72,17 @@ func newVideoCacheHTTPClient(source VideoCacheSource) (*http.Client, error) {
 				return err
 			}
 		}
-		if len(via) == 0 || sameVideoCacheOrigin(via[len(via)-1].URL, req.URL) {
+		crossedOrigin := false
+		for _, previous := range via {
+			if !sameVideoCacheOrigin(previous.URL, req.URL) {
+				crossedOrigin = true
+				break
+			}
+		}
+		if !crossedOrigin {
 			return nil
 		}
-		if !videoCacheRequestIsCredentialless(source) {
+		if !videoCacheRequestIsCredentialless(source) && (req.Method != http.MethodGet && req.Method != http.MethodHead || len(source.Body) > 0) {
 			return fmt.Errorf("credentialed video cache request cannot redirect across origins")
 		}
 		for name := range req.Header {

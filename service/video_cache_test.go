@@ -345,7 +345,7 @@ func TestCacheVideoSourceSupportsAuthenticatedPost(t *testing.T) {
 	assert.Equal(t, []byte("post-video"), contents)
 }
 
-func TestCacheVideoSourceRejectsCredentialedCrossOriginRedirect(t *testing.T) {
+func TestCacheVideoSourceStripsCredentialsAcrossRedirectChain(t *testing.T) {
 	t.Setenv("VIDEO_CACHE_DIR", t.TempDir())
 	fetchSetting := system_setting.GetFetchSetting()
 	originalFetchSetting := *fetchSetting
@@ -354,25 +354,37 @@ func TestCacheVideoSourceRejectsCredentialedCrossOriginRedirect(t *testing.T) {
 	InitHttpClient()
 
 	destinationCalled := false
-	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		destinationCalled = true
+		assert.Empty(t, r.Header.Get("Authorization"))
+		assert.Empty(t, r.Header.Get("X-Provider-Key"))
 		w.Header().Set("Content-Type", "video/mp4")
 		_, _ = w.Write([]byte("secret-video"))
 	}))
 	defer destination.Close()
-	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	middle := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Empty(t, r.Header.Get("Authorization"))
+		assert.Empty(t, r.Header.Get("X-Provider-Key"))
 		http.Redirect(w, r, destination.URL, http.StatusFound)
+	}))
+	defer middle.Close()
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer provider-secret", r.Header.Get("Authorization"))
+		http.Redirect(w, r, middle.URL, http.StatusFound)
 	}))
 	defer source.Close()
 
 	headers := make(http.Header)
 	headers.Set("Authorization", "Bearer provider-secret")
-	_, err := CacheVideoSource(context.Background(), "task_redirect", VideoCacheSource{
+	headers.Set("X-Provider-Key", "provider-secret")
+	path, err := CacheVideoSource(context.Background(), "task_redirect", VideoCacheSource{
 		URL: source.URL, Headers: headers,
 	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "cannot redirect across origins")
-	assert.False(t, destinationCalled)
+	require.NoError(t, err)
+	assert.True(t, destinationCalled)
+	contents, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("secret-video"), contents)
 }
 
 func TestCacheVideoSourceAllowsCredentiallessCrossOriginRedirect(t *testing.T) {
