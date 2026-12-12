@@ -49,7 +49,11 @@ import { taskUsageUnitLabel } from '@/features/pricing/lib/task-price-display'
 import type { BillingUsageSchema } from '@/features/pricing/types'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
-import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
+import {
+  formatLogQuota,
+  formatPercent,
+  formatTimestampToDate,
+} from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -58,6 +62,7 @@ import type { UsageLog } from '../../data/schema'
 import {
   formatModelName,
   decodeBillingExprB64,
+  getCacheReadRate,
   getTieredBillingSummary,
   hasAnyCacheTokens,
   parseLogOther,
@@ -745,6 +750,7 @@ export function useCommonLogsColumns(
           }
 
           const cacheReadTokens = other?.cache_tokens || 0
+          const cacheReadRate = getCacheReadRate(promptTokens, other)
           const cacheWrite5m = other?.cache_creation_tokens_5m || 0
           const cacheWrite1h = other?.cache_creation_tokens_1h || 0
           const hasSplitCache = cacheWrite5m > 0 || cacheWrite1h > 0
@@ -763,6 +769,8 @@ export function useCommonLogsColumns(
                   {cacheReadTokens > 0 && (
                     <span className='text-muted-foreground/60'>
                       {t('Cache')}↓ {cacheReadTokens.toLocaleString()}
+                      {cacheReadRate != null &&
+                        ` (${formatPercent(cacheReadRate)})`}
                     </span>
                   )}
                   {cacheWriteTokens > 0 && (

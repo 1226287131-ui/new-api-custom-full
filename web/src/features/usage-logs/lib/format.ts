@@ -32,6 +32,33 @@ import { buildQuotaAuditOperation } from './quota-audit-operation'
 
 export { normalizeTierLabel }
 
+export function getCacheReadRate(
+  promptTokens: number,
+  other: LogOtherData | null
+): number | null {
+  const cacheReadTokens = other?.cache_tokens || 0
+  if (cacheReadTokens <= 0) return null
+
+  const reportedInputTokens = other?.input_tokens_total || 0
+  const splitCacheWriteTokens =
+    (other?.cache_creation_tokens_5m || 0) +
+    (other?.cache_creation_tokens_1h || 0)
+  const cacheWriteTokens =
+    other?.cache_write_tokens ||
+    (splitCacheWriteTokens > 0
+      ? splitCacheWriteTokens
+      : other?.cache_creation_tokens || 0)
+  const anthropicInputTokens =
+    other?.usage_semantic === 'anthropic'
+      ? promptTokens + cacheReadTokens + cacheWriteTokens
+      : promptTokens
+  const totalInputTokens =
+    reportedInputTokens > 0 ? reportedInputTokens : anthropicInputTokens
+
+  if (totalInputTokens <= 0) return null
+  return (cacheReadTokens / totalInputTokens) * 100
+}
+
 const PARAM_OVERRIDE_ACTION_MAP: Record<string, string> = {
   set: 'Set',
   delete: 'Delete',

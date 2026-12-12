@@ -91,6 +91,25 @@ function DetailPreview(props: {
   if (!cell) throw new Error('The log must have a content column')
   return flexRender(cell.column.columnDef.cell, cell.getContext())
 }
+
+function TokenCellPreview(props: {
+  promptTokens: number
+  other: LogOtherData
+}) {
+  const log = makeLog(props.other)
+  log.prompt_tokens = props.promptTokens
+  const table = useReactTable({
+    data: [log],
+    columns: useCommonLogsColumns(true, false),
+    getCoreRowModel: getCoreRowModel(),
+  })
+  const cell = table
+    .getRowModel()
+    .rows[0].getAllCells()
+    .find((item) => item.column.id === 'prompt_tokens')
+  if (!cell) throw new Error('The log must have a token column')
+  return flexRender(cell.column.columnDef.cell, cell.getContext())
+}
 const plugin = {
   key: 'incho',
   name: 'Incho',
@@ -146,6 +165,18 @@ test('keeps log details open when the parent refreshes with unchanged data', asy
   expect(await screen.findByRole('dialog')).toBeVisible()
   rerender(<DetailPreview other={other} isAdmin />)
   expect(screen.getByRole('dialog')).toBeVisible()
+})
+
+test('shows cache-read rate in the usage table token cell', () => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <TokenCellPreview promptTokens={1200} other={{ cache_tokens: 300 }} />
+      </QueryClientProvider>
+    </I18nextProvider>
+  )
+
+  expect(screen.getByText('Cache↓ 300 (25%)')).toBeVisible()
 })
 
 test.each([
