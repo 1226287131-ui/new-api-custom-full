@@ -767,11 +767,14 @@ export function useCommonLogsColumns(
               {(cacheReadTokens > 0 || cacheWriteTokens > 0) && (
                 <div className='flex items-center gap-1 text-[11px]'>
                   {cacheReadTokens > 0 && (
-                    <span className='text-muted-foreground/60 inline-flex flex-wrap items-center gap-1'>
+                    <span className='text-muted-foreground/60 inline-flex items-center gap-1 whitespace-nowrap'>
                       {t('Cache')}↓ {cacheReadTokens.toLocaleString()}
                       {cacheReadRate != null && (
-                        <span className='inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-emerald-700 tabular-nums dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300'>
-                          {t('Cache hit rate')} {formatPercent(cacheReadRate)}
+                        <span
+                          aria-label={`${t('Cache hit rate')} ${formatPercent(cacheReadRate)}`}
+                          className='inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-1 py-0.5 text-[10px] leading-none font-semibold text-emerald-700 tabular-nums dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300'
+                        >
+                          {formatPercent(cacheReadRate)}
                         </span>
                       )}
                     </span>
