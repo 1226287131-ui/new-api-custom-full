@@ -1080,6 +1080,7 @@
     "Cache pricing": "Cache pricing",
     "Cache ratio": "Cache ratio",
     "Cache Read": "Cache Read",
+    "Cache hit rate": "Hit",
     "Cache read price": "Cache read price",
     "Cache repeated prompt prefixes for cheaper, faster reuse": "Cache repeated prompt prefixes for cheaper, faster reuse",
     "Cache statistics are unavailable. Refresh to try again.": "Cache statistics are unavailable. Refresh to try again.",

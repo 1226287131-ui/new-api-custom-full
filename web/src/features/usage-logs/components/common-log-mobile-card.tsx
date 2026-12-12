@@ -315,7 +315,11 @@ export function CommonLogMobileCard<TData>(props: {
           {cacheRead > 0 && (
             <span>
               {t('Cache')} ↓ {cacheRead.toLocaleString()}
-              {cacheReadRate != null && ` (${formatPercent(cacheReadRate)})`}
+              {cacheReadRate != null && (
+                <span className='inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-emerald-700 tabular-nums dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300'>
+                  {t('Cache hit rate')} {formatPercent(cacheReadRate)}
+                </span>
+              )}
             </span>
           )}
           {cacheWrite > 0 && (

@@ -222,7 +222,8 @@ it('keeps input, output and cache quantities readable without empty metric cells
   renderLogs()
   expect(screen.getByText('Input')).toBeVisible()
   expect(screen.getByText('Output')).toBeVisible()
-  expect(screen.getByText('Cache ↓ 300 (25%)')).toBeVisible()
+  expect(screen.getByText('Cache ↓ 300')).toBeVisible()
+  expect(screen.getByText('Cache hit rate 25%')).toBeVisible()
   expect(screen.getByText('Cache ↑ 200')).toBeVisible()
 })
 
@@ -240,7 +241,7 @@ it('includes Anthropic cache reads and writes in the cache-rate denominator', ()
     ],
   })
 
-  expect(screen.getByText('Cache ↓ 300 (17.65%)')).toBeVisible()
+  expect(screen.getByText('Cache hit rate 17.65%')).toBeVisible()
 })
 
 it('shows the established empty state when no logs exist', () => {
