@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -14,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -42,6 +42,8 @@ var imageCacheMimeExtensions = map[string]string{
 	"image/png":  ".png",
 	"image/webp": ".webp",
 }
+
+var imageCacheMarkdownPattern = regexp.MustCompile(`(?i)!\[[^\]]*\]\(\s*<?((?:https?://|data:image/)[^\s)>]+)>?(?:\s+["'][^)]*["'])?\s*\)`)
 
 // ImageCacheSource describes one image returned by an upstream image API.
 // Exactly one of URL, DataURL, or Raw should normally be set.
@@ -735,38 +737,42 @@ func ExtractImageSources(body []byte, contentType string) []ImageCacheSource {
 
 	var sources []ImageCacheSource
 	seen := make(map[string]struct{})
+	var responseText strings.Builder
 	addJSON := func(raw []byte) {
 		var value any
-		if err := json.Unmarshal(raw, &value); err != nil {
+		if err := common.Unmarshal(raw, &value); err != nil {
 			return
 		}
-		walkImageResponse(value, "", "", &sources, seen)
+		walkImageResponse(value, "", "", &sources, seen, &responseText)
 	}
-	if json.Valid(body) {
+	if kind := common.GetJsonType(body); kind == "object" || kind == "array" {
 		addJSON(body)
-		return sources
+	} else {
+		// Keep text deltas together so Markdown image links split across SSE
+		// events are recognized after the completed response is forwarded.
+		for line := range strings.SplitSeq(string(body), "\n") {
+			payload, ok := strings.CutPrefix(strings.TrimSpace(line), "data:")
+			payload = strings.TrimSpace(payload)
+			if ok && payload != "" && payload != "[DONE]" {
+				addJSON([]byte(payload))
+			}
+		}
 	}
-
-	// Image streaming adaptors forward one JSON object per SSE data line.
-	for _, line := range strings.Split(string(body), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "data:") {
-			continue
+	for _, match := range imageCacheMarkdownPattern.FindAllStringSubmatch(responseText.String(), -1) {
+		source := ImageCacheSource{URL: match[1]}
+		if strings.HasPrefix(strings.ToLower(match[1]), "data:image/") {
+			source = ImageCacheSource{DataURL: match[1]}
 		}
-		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if payload == "" || payload == "[DONE]" {
-			continue
-		}
-		addJSON([]byte(payload))
+		addImageSource(&sources, seen, source)
 	}
 	return sources
 }
 
-func walkImageResponse(value any, fieldHint, mimeHint string, sources *[]ImageCacheSource, seen map[string]struct{}) {
+func walkImageResponse(value any, fieldHint, mimeHint string, sources *[]ImageCacheSource, seen map[string]struct{}, responseText *strings.Builder) {
 	switch typed := value.(type) {
 	case []any:
 		for _, item := range typed {
-			walkImageResponse(item, fieldHint, mimeHint, sources, seen)
+			walkImageResponse(item, fieldHint, mimeHint, sources, seen, responseText)
 		}
 	case map[string]any:
 		localMIME := mimeHint
@@ -779,7 +785,12 @@ func walkImageResponse(value any, fieldHint, mimeHint string, sources *[]ImageCa
 			}
 		}
 		for key, item := range typed {
-			walkImageResponse(item, key, localMIME, sources, seen)
+			normalized := normalizeImageField(key)
+			// Tool arguments and call results may echo user-supplied images.
+			if normalized == "arguments" || normalized == "functioncall" || normalized == "functionresponse" || normalized == "toolcalls" {
+				continue
+			}
+			walkImageResponse(item, key, localMIME, sources, seen, responseText)
 		}
 	case string:
 		value := strings.TrimSpace(typed)
@@ -788,11 +799,14 @@ func walkImageResponse(value any, fieldHint, mimeHint string, sources *[]ImageCa
 			return
 		}
 		normalized := normalizeImageField(fieldHint)
+		if normalized == "text" || normalized == "content" {
+			responseText.WriteString(typed)
+		}
 		if isImageURLField(normalized) && isHTTPURL(value) {
 			addImageSource(sources, seen, ImageCacheSource{URL: value, MIMEType: mimeHint})
 			return
 		}
-		if isBase64ImageField(normalized) && value != "" {
+		if (isBase64ImageField(normalized) || (normalized == "data" && strings.HasPrefix(normalizeImageMIME(mimeHint), "image/"))) && value != "" {
 			mimeType := normalizeImageMIME(mimeHint)
 			if mimeType == "" {
 				mimeType = "image/png"
@@ -829,7 +843,7 @@ func normalizeImageField(value string) string {
 
 func isImageURLField(field string) bool {
 	switch field {
-	case "url", "image", "imageurl", "outputurl", "imageuri", "fileurl", "downloadurl", "uri", "images", "outputs":
+	case "url", "image", "imageurl", "outputurl", "imageuri", "fileurl", "fileuri", "downloadurl", "uri", "images", "outputs":
 		return true
 	default:
 		return false

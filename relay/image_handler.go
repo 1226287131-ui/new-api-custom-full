@@ -221,12 +221,6 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	}
 
 	imageCacheJob := prepareImageCacheJob(c, info, captureWriter.Bytes())
-	if imageCacheJob != nil {
-		service.SetImageCacheInfo(c, service.ImageCacheInfo{
-			TotalCount: len(imageCacheJob.Sources),
-			Status:     "pending",
-		})
-	}
 
 	imageN := uint(1)
 	if request.N != nil {
@@ -267,21 +261,80 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 // Hijack, CloseNotify and the other response-writer capabilities used by SSE.
 type imageResponseCaptureWriter struct {
 	gin.ResponseWriter
-	body bytes.Buffer
+	body     bytes.Buffer
+	disabled bool
 }
 
 func (w *imageResponseCaptureWriter) Write(data []byte) (int, error) {
-	_, _ = w.body.Write(data)
+	if w.canCapture(len(data)) {
+		_, _ = w.body.Write(data)
+	}
 	return w.ResponseWriter.Write(data)
 }
 
 func (w *imageResponseCaptureWriter) WriteString(value string) (int, error) {
-	_, _ = w.body.WriteString(value)
+	if w.canCapture(len(value)) {
+		_, _ = w.body.WriteString(value)
+	}
 	return w.ResponseWriter.WriteString(value)
 }
 
 func (w *imageResponseCaptureWriter) Bytes() []byte {
 	return w.body.Bytes()
+}
+
+// Capture is bounded independently of forwarding, including on long SSE streams.
+func (w *imageResponseCaptureWriter) canCapture(size int) bool {
+	if w.disabled {
+		return false
+	}
+	limitMB := constant.MaxFileDownloadMB
+	if limitMB <= 0 {
+		limitMB = 64
+	}
+	if int64(w.body.Len())+int64(size) > int64(limitMB)*1024*1024 {
+		w.body = bytes.Buffer{}
+		w.disabled = true
+		return false
+	}
+	return true
+}
+
+// Ordinary text traffic keeps no response copy. Image aliases, mapped models,
+// configured image pricing, and explicit image output modalities opt in.
+func imageCacheResponseExpected(info *relaycommon.RelayInfo) bool {
+	if info == nil || !common.LogConsumeEnabled {
+		return false
+	}
+	if info.PriceData.ImageResolutionTier != "" {
+		return true
+	}
+	names := []string{info.OriginModelName}
+	if info.ChannelMeta != nil {
+		names = append(names, info.UpstreamModelName)
+	}
+	for _, name := range names {
+		name = strings.ToLower(name)
+		if model_setting.IsGeminiModelSupportImagine(name) || strings.Contains(name, "image") || strings.Contains(name, "seedream") {
+			return true
+		}
+	}
+	var modalities []string
+	switch request := info.Request.(type) {
+	case *dto.GeminiChatRequest:
+		modalities = request.GenerationConfig.ResponseModalities
+		if len(request.GenerationConfig.ImageConfig) > 0 {
+			return true
+		}
+	case *dto.GeneralOpenAIRequest:
+		_ = common.Unmarshal(request.Modalities, &modalities)
+	}
+	for _, modality := range modalities {
+		if strings.EqualFold(strings.TrimSpace(modality), "image") {
+			return true
+		}
+	}
+	return false
 }
 
 func prepareImageCacheJob(c *gin.Context, info *relaycommon.RelayInfo, body []byte) *service.ImageCacheJob {
@@ -291,6 +344,7 @@ func prepareImageCacheJob(c *gin.Context, info *relaycommon.RelayInfo, body []by
 	if len(sources) == 0 || requestID == "" {
 		return nil
 	}
+	service.SetImageCacheInfo(c, service.ImageCacheInfo{TotalCount: len(sources), Status: "pending"})
 
 	headers := imageCacheAuthHeaders(info)
 	for index := range sources {

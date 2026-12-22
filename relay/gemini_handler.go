@@ -156,13 +156,20 @@ func GeminiHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 		}
 	}
 
+	originalWriter := c.Writer
+	captureWriter := &imageResponseCaptureWriter{ResponseWriter: originalWriter, disabled: !imageCacheResponseExpected(info)}
+	c.Writer = captureWriter
+	defer func() { c.Writer = originalWriter }()
 	usage, openaiErr := adaptor.DoResponse(c, resp.(*http.Response), info)
+	c.Writer = originalWriter
 	if openaiErr != nil {
 		service.ResetStatusCode(openaiErr, statusCodeMappingStr)
 		return openaiErr
 	}
 
+	imageCacheJob := prepareImageCacheJob(c, info, captureWriter.Bytes())
 	service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), nil)
+	service.StartImageCacheJob(imageCacheJob)
 	return nil
 }
 
