@@ -2,6 +2,14 @@
 
 DO NOT send optional commentary
 
+## 线上发布与二开功能保留
+
+- 所有线上源码、镜像、容器和流量更新必须使用独立容器与独立端口进行蓝绿发布，禁止原位替换承载流量的实例。
+- 必须从当前完整发布提交继续开发，先逐文件核对线上额外改动，再合并新功能。禁止直接使用历史构建目录覆盖当前完整版本。
+- 发布前核对 `CUSTOMIZATIONS.md` 与最新 `RELEASE-*.md` 的功能清单，运行图片缓存、视频缓存、计费、任务落库与分组保护回归测试。
+- 核实数据库、Redis 与挂载目录后验证候选实例。校验 Nginx 配置并平滑切流，立即复查公网入口，异常时回切健康旧实例。
+- 旧实例须保留到切流验证完成、在途请求排空且回滚窗口结束后才能退役。禁止停止仍承载线上流量的实例。
+
 ## Overview
 
 This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI providers (OpenAI, Claude, Gemini, Azure, AWS Bedrock, etc.) behind a unified API, with user management, billing, rate limiting, and an admin dashboard.
