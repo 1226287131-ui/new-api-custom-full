@@ -18,6 +18,9 @@ import (
 
 type TaskStatus string
 
+// TaskGroupMaxLength matches tasks.group in existing production databases.
+const TaskGroupMaxLength = 50
+
 func (t TaskStatus) ToVideoStatus() string {
 	var status string
 	switch t {

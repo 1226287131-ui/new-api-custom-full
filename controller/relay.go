@@ -730,6 +730,14 @@ func executeTaskSubmissionWith(
 				break
 			}
 		}
+		effectiveGroup, groupErr := resolveEffectiveTaskGroup(c, relayInfo, channel.Id)
+		if groupErr != nil {
+			taskErr = service.TaskErrorWrapperLocal(groupErr, "invalid_task_billing_group", http.StatusBadRequest)
+			break
+		}
+		relayInfo.UsingGroup = effectiveGroup
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, effectiveGroup)
+
 		diagnostics.attempt(retryParam.GetRetry()+1, channel, relayInfo.LockedChannel != nil)
 
 		service.AppendUsedChannel(c, channel.Id)
