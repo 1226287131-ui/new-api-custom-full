@@ -70,13 +70,15 @@ const CHAT_TEMPLATE_TOKENS = [
 ]
 
 function toBase64(value: string) {
-  const btoaFn =
-    typeof window !== 'undefined' && typeof window.btoa === 'function'
-      ? window.btoa.bind(window)
-      : typeof globalThis !== 'undefined' &&
-          typeof (globalThis as Record<string, unknown>).btoa === 'function'
-        ? (globalThis as Record<string, (value: string) => string>).btoa
-        : undefined
+  let btoaFn: ((value: string) => string) | undefined
+  if (typeof window !== 'undefined' && typeof window.btoa === 'function') {
+    btoaFn = window.btoa.bind(window)
+  } else if (
+    typeof globalThis !== 'undefined' &&
+    typeof (globalThis as Record<string, unknown>).btoa === 'function'
+  ) {
+    btoaFn = (globalThis as Record<string, (value: string) => string>).btoa
+  }
 
   if (btoaFn) {
     const bytes = new TextEncoder().encode(value)
@@ -109,9 +111,9 @@ function toBase64(value: string) {
 
 function toBase64Url(value: string) {
   return toBase64(value)
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/g, '')
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '')
 }
 
 export function detectChatLinkType(url: string): ChatLinkType {
