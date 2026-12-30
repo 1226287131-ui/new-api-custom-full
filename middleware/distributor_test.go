@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -94,6 +95,52 @@ func TestJSONModelRoutingUsesReadersForDiskBodies(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGetModelRequestGroupSelectorIsOptInAcrossRequestFormats(t *testing.T) {
+	previous := common.AgentGroupSelectorEnabled
+	t.Cleanup(func() { common.AgentGroupSelectorEnabled = previous })
+
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("enabled_%t", enabled), func(t *testing.T) {
+			common.AgentGroupSelectorEnabled = enabled
+			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"chat-model","group":"priority"}`))
+			request.Header.Set("Content-Type", "application/json")
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = request
+
+			modelRequest, shouldSelectChannel, err := getModelRequest(c)
+			require.NoError(t, err)
+			assert.True(t, shouldSelectChannel)
+			assert.Equal(t, "chat-model", modelRequest.Model)
+			if enabled {
+				assert.Equal(t, "priority", modelRequest.Group)
+			} else {
+				assert.Empty(t, modelRequest.Group)
+			}
+		})
+	}
+
+	t.Run("multipart video", func(t *testing.T) {
+		common.AgentGroupSelectorEnabled = true
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		require.NoError(t, writer.WriteField("model", "video-model"))
+		require.NoError(t, writer.WriteField("group", "video-group"))
+		require.NoError(t, writer.WriteField("prompt", "a cat"))
+		require.NoError(t, writer.Close())
+
+		request := httptest.NewRequest(http.MethodPost, "/v1/videos", &body)
+		request.Header.Set("Content-Type", writer.FormDataContentType())
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = request
+
+		modelRequest, shouldSelectChannel, err := getModelRequest(c)
+		require.NoError(t, err)
+		assert.True(t, shouldSelectChannel)
+		assert.Equal(t, "video-model", modelRequest.Model)
+		assert.Equal(t, "video-group", modelRequest.Group)
+	})
 }
 
 func TestChannelMatchesExpectedTaskPluginUsesGenericChannelSetting(t *testing.T) {

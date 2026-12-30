@@ -45,9 +45,12 @@ import { fetchActiveChatKey } from '@/features/chat/hooks/use-active-chat-key'
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
 import {
   chatLinkRequiresApiKey,
+  chatLinkRequiresAgentConfig,
   resolveChatUrl,
   type ChatPreset,
+  type ChatAgentConfig,
 } from '@/features/chat/lib/chat-links'
+import { getUserGroups, getUserModels } from '@/features/playground/api'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { normalizeHref } from '../lib/url-utils'
@@ -176,7 +179,9 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
       if (preset.type === 'web') return
 
       const needsKey = chatLinkRequiresApiKey(preset.url)
+      const needsAgentConfig = chatLinkRequiresAgentConfig(preset.url)
       let activeKey: string | undefined
+      let agentConfig: ChatAgentConfig | undefined
 
       if (needsKey && loadingPresetIdRef.current) {
         toast.info(t('Preparing your chat link, please try again in a moment.'))
@@ -188,6 +193,26 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
         setLoadingPresetId(preset.id)
         try {
           activeKey = await fetchActiveChatKey()
+          if (needsAgentConfig) {
+            const groups = await getUserGroups()
+            if (!groups.length) {
+              throw new Error(t('No available groups found for this chat link.'))
+            }
+            const modelsByGroup = Object.fromEntries(
+              await Promise.all(
+                groups.map(async (group) => {
+                  const models = await getUserModels(group.value)
+                  return [group.value, models.map((model) => model.value)] as const
+                })
+              )
+            )
+            agentConfig = {
+              baseUrl: serverAddress,
+              defaultGroup: groups[0]?.value || '',
+              groups,
+              modelsByGroup,
+            }
+          }
         } catch (error) {
           const message =
             error instanceof Error
@@ -207,6 +232,7 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
         template: preset.url,
         apiKey: needsKey ? activeKey : undefined,
         serverAddress,
+        agentConfig,
       })
 
       if (!url) {

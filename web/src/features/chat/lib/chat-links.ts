@@ -38,6 +38,19 @@ export type ResolveChatUrlParams = {
   template: string
   apiKey?: string
   serverAddress: string
+  agentConfig?: ChatAgentConfig
+}
+
+export type ChatAgentConfig = {
+  baseUrl: string
+  defaultGroup: string
+  groups: Array<{
+    label: string
+    value: string
+    ratio?: number | string
+    desc?: string
+  }>
+  modelsByGroup: Record<string, string[]>
 }
 
 export type ActiveApiKey = {
@@ -46,10 +59,30 @@ export type ActiveApiKey = {
 }
 
 const HTTP_REGEX = /^https?:\/\//i
+const CHAT_TEMPLATE_TOKENS = [
+  '{key}',
+  '{address}',
+  '{cherryConfig}',
+  '{aionuiConfig}',
+  '{deepchatConfig}',
+  '{aqbotConfig}',
+  '{agentConfig}',
+]
 
 function toBase64(value: string) {
-  if (typeof window !== 'undefined' && typeof window.btoa === 'function') {
-    return window.btoa(value)
+  const btoaFn =
+    typeof window !== 'undefined' && typeof window.btoa === 'function'
+      ? window.btoa.bind(window)
+      : typeof globalThis !== 'undefined' &&
+          typeof (globalThis as Record<string, unknown>).btoa === 'function'
+        ? (globalThis as Record<string, (value: string) => string>).btoa
+        : undefined
+
+  if (btoaFn) {
+    const bytes = new TextEncoder().encode(value)
+    let binary = ''
+    for (const byte of bytes) binary += String.fromCharCode(byte)
+    return btoaFn(binary)
   }
 
   type BufferConstructorLike = {
@@ -74,7 +107,20 @@ function toBase64(value: string) {
   return ''
 }
 
+function toBase64Url(value: string) {
+  return toBase64(value)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '')
+}
+
 export function detectChatLinkType(url: string): ChatLinkType {
+  // Templated HTTP links must be opened externally so the caller can resolve
+  // the active API key and server address first. Treating them as ordinary web
+  // presets sends them to the internal chat route and leaves `{key}` intact.
+  if (CHAT_TEMPLATE_TOKENS.some((token) => url.includes(token))) {
+    return 'custom-protocol'
+  }
   if (HTTP_REGEX.test(url)) {
     return 'web'
   }
@@ -90,8 +136,13 @@ export function chatLinkRequiresApiKey(url: string): boolean {
     url.includes('{cherryConfig}') ||
     url.includes('{aionuiConfig}') ||
     url.includes('{deepchatConfig}') ||
-    url.includes('{aqbotConfig}')
+    url.includes('{aqbotConfig}') ||
+    url.includes('{agentConfig}')
   )
+}
+
+export function chatLinkRequiresAgentConfig(url: string): boolean {
+  return url.includes('{agentConfig}')
 }
 
 export function parseChatConfig(raw: RawChatConfig): ChatPreset[] {
@@ -154,11 +205,23 @@ export function resolveChatUrl({
   template,
   apiKey,
   serverAddress,
+  agentConfig,
 }: ResolveChatUrlParams): string {
   let url = template
   const safeServerAddress = serverAddress || ''
 
   const safeApiKey = normalizeApiKey(apiKey || '')
+
+  if (url.includes('{agentConfig}')) {
+    const payload: ChatAgentConfig = {
+      baseUrl: agentConfig?.baseUrl || safeServerAddress,
+      defaultGroup: agentConfig?.defaultGroup || '',
+      groups: agentConfig?.groups || [],
+      modelsByGroup: agentConfig?.modelsByGroup || {},
+    }
+    const encoded = encodeURIComponent(toBase64Url(JSON.stringify(payload)))
+    url = replaceToken(url, '{agentConfig}', encoded)
+  }
 
   if (url.includes('{cherryConfig}')) {
     const payload = {

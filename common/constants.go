@@ -95,6 +95,10 @@ var EmailLoginAuthServerList = []string{
 
 var DebugEnabled bool
 var MemoryCacheEnabled bool
+// AgentGroupSelectorEnabled enables validated group selection for the external
+// KKAI-CHAT agent. It stays disabled by default so existing API clients keep
+// the token-selected group behavior.
+var AgentGroupSelectorEnabled bool
 
 var LogConsumeEnabled = true
 

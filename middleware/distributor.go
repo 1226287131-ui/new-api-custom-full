@@ -61,6 +61,15 @@ func Distribute() func(c *gin.Context) {
 		}
 		_, pinned, _ := constraints.ResolvedPin()
 		if !pinned {
+			if common.AgentGroupSelectorEnabled && modelRequest.Group != "" {
+				usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+				if !service.GroupInUserUsableGroups(usingGroup, modelRequest.Group) && modelRequest.Group != usingGroup {
+					abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorGroupAccessDenied))
+					return
+				}
+				common.SetContextKey(c, constant.ContextKeyUsingGroup, modelRequest.Group)
+			}
+
 			// Select a channel for the user
 			// check token model mapping
 			modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
@@ -536,6 +545,13 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 		if modelRequest.Model == "" {
 			modelRequest.Model = c.Param("model")
 		}
+	}
+	if common.AgentGroupSelectorEnabled && modelRequest.Group == "" && shouldSelectChannel {
+		request, requestErr := getModelFromRequest(c)
+		if requestErr != nil {
+			return nil, false, requestErr
+		}
+		modelRequest.Group = request.Group
 	}
 	// The routing name is also the billing name, so a model named in the body
 	// must not replace it: DeepSeek ignores that field.
