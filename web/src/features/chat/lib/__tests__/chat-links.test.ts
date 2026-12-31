@@ -23,7 +23,7 @@ import {
 } from '../chat-links'
 
 describe('chat preset link classification', () => {
-  test('classifies a templated HTTP link as an external preset', () => {
+  test('keeps a templated HTTP link embedded in the web preset route', () => {
     const [preset] = parseChatConfig([
       {
         'KKAI 智能工作台':
@@ -31,13 +31,11 @@ describe('chat preset link classification', () => {
       },
     ])
 
-    expect(preset.type).toBe('custom-protocol')
+    expect(preset.type).toBe('web')
   })
 
   test('keeps a plain HTTP link as an internal web preset', () => {
-    const [preset] = parseChatConfig([
-      { '站内聊天': 'https://chat.example/' },
-    ])
+    const [preset] = parseChatConfig([{ 站内聊天: 'https://chat.example/' }])
 
     expect(preset.type).toBe('web')
   })
@@ -46,7 +44,15 @@ describe('chat preset link classification', () => {
     const url = 'https://chat.example/#agentConfig={agentConfig}&apiKey={key}'
 
     expect(chatLinkRequiresAgentConfig(url)).toBe(true)
-    expect(parseChatConfig([{ 工作台: url }])[0].type).toBe('custom-protocol')
+    expect(parseChatConfig([{ 工作台: url }])[0].type).toBe('web')
+  })
+
+  test('keeps native application links external', () => {
+    const [preset] = parseChatConfig([
+      { 'Cherry Studio': 'cherrystudio://providers?data={cherryConfig}' },
+    ])
+
+    expect(preset.type).toBe('custom-protocol')
   })
 
   test('encodes a linked agent catalog as a URL-safe UTF-8 fragment', () => {

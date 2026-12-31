@@ -16,19 +16,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, redirect } from '@tanstack/react-router'
-import { Loader2, MessageCircleWarning } from 'lucide-react'
+import { MessageCircleWarning } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useActiveChatKey } from '@/features/chat/hooks/use-active-chat-key'
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
 import {
   chatLinkRequiresApiKey,
+  chatLinkRequiresAgentConfig,
   resolveChatUrl,
+  type ChatAgentConfig,
 } from '@/features/chat/lib/chat-links'
+import { getUserGroups, getUserModels } from '@/features/playground/api'
+import { getServerErrorMessage } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 export const Route = createFileRoute('/_authenticated/chat/$chatId')({
   loader: async ({ params }) => {
@@ -43,6 +51,7 @@ function ChatRouteComponent() {
   const { t } = useTranslation()
   const { chatId } = Route.useParams()
   const { chatPresets, serverAddress } = useChatPresets()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const preset = useMemo(() => {
     const index = Number(chatId)
     if (!Number.isInteger(index)) return undefined
@@ -63,15 +72,56 @@ function ChatRouteComponent() {
     error,
   } = useActiveChatKey(Boolean(preset && requiresActiveKey))
 
+  const requiresAgentConfig = Boolean(
+    isWebLink && preset && chatLinkRequiresAgentConfig(preset.url)
+  )
+  const agentCatalog = useQuery({
+    queryKey: ['chat-agent-config', userId, serverAddress],
+    enabled: Boolean(requiresAgentConfig && activeKey && userId),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    meta: { errorToast: false },
+    queryFn: async (): Promise<ChatAgentConfig> => {
+      const groups = await getUserGroups()
+      if (!groups.length) {
+        throw new Error(t('No available groups found for this chat link.'))
+      }
+      const modelsByGroup = Object.fromEntries(
+        await Promise.all(
+          groups.map(async (group) => {
+            const models = await getUserModels(group.value)
+            return [group.value, models.map((model) => model.value)] as const
+          })
+        )
+      )
+      return {
+        baseUrl: serverAddress,
+        defaultGroup: groups[0].value,
+        groups,
+        modelsByGroup,
+      }
+    },
+  })
+
   const iframeSrc = useMemo(() => {
     if (!preset || !isWebLink) return ''
     if (requiresActiveKey && !activeKey) return ''
+    if (requiresAgentConfig && !agentCatalog.data) return ''
     return resolveChatUrl({
       template: preset.url,
       apiKey: requiresActiveKey ? activeKey : undefined,
       serverAddress,
+      agentConfig: agentCatalog.data,
     })
-  }, [activeKey, isWebLink, preset, requiresActiveKey, serverAddress])
+  }, [
+    activeKey,
+    agentCatalog.data,
+    isWebLink,
+    preset,
+    requiresActiveKey,
+    requiresAgentConfig,
+    serverAddress,
+  ])
 
   if (!preset) {
     return (
@@ -112,14 +162,26 @@ function ChatRouteComponent() {
     )
   }
 
-  if (requiresActiveKey && isPending) {
+  if (
+    requiresActiveKey &&
+    (isPending || (!isError && requiresAgentConfig && agentCatalog.isPending))
+  ) {
     return (
-      <div className='flex h-full flex-col items-center justify-center gap-4'>
-        <Loader2 className='text-muted-foreground h-8 w-8 animate-spin' />
-        <p className='text-muted-foreground text-sm'>
-          {t('Preparing your chat link…')}
-        </p>
-      </div>
+      <LoadingState
+        className='h-full'
+        size='lg'
+        message={t('Preparing your chat link…')}
+      />
+    )
+  }
+
+  if (requiresAgentConfig && agentCatalog.isError) {
+    return (
+      <ErrorState
+        title={t('Unable to open chat')}
+        description={getServerErrorMessage(agentCatalog.error)}
+        onRetry={() => void agentCatalog.refetch()}
+      />
     )
   }
 
@@ -159,6 +221,9 @@ function ChatRouteComponent() {
       key={iframeSrc}
       className='h-full w-full border-0'
       allow='camera; microphone'
+      // oxlint-disable-next-line react/iframe-missing-sandbox -- Administrator-configured cross-origin workbenches require scripts and origin storage.
+      sandbox='allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups'
+      referrerPolicy='no-referrer'
       title={`Chat preset: ${preset.name}`}
     />
   )

@@ -59,15 +59,6 @@ export type ActiveApiKey = {
 }
 
 const HTTP_REGEX = /^https?:\/\//i
-const CHAT_TEMPLATE_TOKENS = [
-  '{key}',
-  '{address}',
-  '{cherryConfig}',
-  '{aionuiConfig}',
-  '{deepchatConfig}',
-  '{aqbotConfig}',
-  '{agentConfig}',
-]
 
 function toBase64(value: string) {
   let btoaFn: ((value: string) => string) | undefined
@@ -75,9 +66,9 @@ function toBase64(value: string) {
     btoaFn = window.btoa.bind(window)
   } else if (
     typeof globalThis !== 'undefined' &&
-    typeof (globalThis as Record<string, unknown>).btoa === 'function'
+    typeof globalThis.btoa === 'function'
   ) {
-    btoaFn = (globalThis as Record<string, (value: string) => string>).btoa
+    btoaFn = globalThis.btoa
   }
 
   if (btoaFn) {
@@ -117,12 +108,6 @@ function toBase64Url(value: string) {
 }
 
 export function detectChatLinkType(url: string): ChatLinkType {
-  // Templated HTTP links must be opened externally so the caller can resolve
-  // the active API key and server address first. Treating them as ordinary web
-  // presets sends them to the internal chat route and leaves `{key}` intact.
-  if (CHAT_TEMPLATE_TOKENS.some((token) => url.includes(token))) {
-    return 'custom-protocol'
-  }
   if (HTTP_REGEX.test(url)) {
     return 'web'
   }
